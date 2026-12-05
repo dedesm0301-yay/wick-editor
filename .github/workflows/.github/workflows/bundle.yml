@@ -1,0 +1,36 @@
+name: Bundle Prebuilt Offline HTML
+
+on:
+  workflow_dispatch:
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout gh-pages
+        uses: actions/checkout@v4
+
+      - name: Inline scripts and CSS into single HTML
+        run: |
+          npm install --no-save gulp gulp-inline-source gulp-replace
+          cat << 'EOF' > gulpfile.js
+          const gulp = require('gulp');
+          const inlinesource = require('gulp-inline-source');
+          const replace = require('gulp-replace');
+
+          gulp.task('default', () => {
+            return gulp
+              .src('./index.html')
+              .pipe(replace(/<script([^>]+)src="\.?\/?([^"]+\.js)"([^>]*)><\/script>/g, '<script$1src="$2"$3 inline></script>'))
+              .pipe(replace(/<link([^>]+)href="\.?\/?([^"]+\.css)"([^>]*)>/g, '<link$1href="$2"$3 inline>'))
+              .pipe(inlinesource({ compress: false, ignore: ['png', 'svg', 'ico'] }))
+              .pipe(gulp.dest('./offline-single'));
+          });
+          EOF
+          npx gulp
+
+      - name: Upload Offline HTML
+        uses: actions/upload-artifact@v4
+        with:
+          name: stickmanred-wick-offline
+          path: offline-single/index.html
