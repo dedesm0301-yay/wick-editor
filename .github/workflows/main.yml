@@ -18,6 +18,7 @@ jobs:
       - name: Install dependencies and build
         run: |
           npm install
+          CI=false INLINE_RUNTIME_CHUNK=false GENERATE_SOURCEMAP=false npm run build
           npm run build
 
       - name: Inline into single HTML file
