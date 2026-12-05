@@ -10,24 +10,44 @@ jobs:
       - name: Checkout gh-pages
         uses: actions/checkout@v4
 
-      - name: Inline scripts and CSS into single HTML
+      - name: Pack all static JS and CSS into single HTML
         run: |
-          npm install --no-save gulp gulp-inline-source gulp-replace
-          cat << 'EOF' > gulpfile.js
-          const gulp = require('gulp');
-          const inlinesource = require('gulp-inline-source');
-          const replace = require('gulp-replace');
+          node -e '
+          const fs = require("fs");
+          const path = require("path");
+          let html = fs.readFileSync("index.html", "utf8");
 
-          gulp.task('default', () => {
-            return gulp
-              .src('./index.html')
-              .pipe(replace(/<script([^>]+)src="\.?\/?([^"]+\.js)"([^>]*)><\/script>/g, '<script$1src="$2"$3 inline></script>'))
-              .pipe(replace(/<link([^>]+)href="\.?\/?([^"]+\.css)"([^>]*)>/g, '<link$1href="$2"$3 inline>'))
-              .pipe(inlinesource({ compress: false, ignore: ['png', 'svg', 'ico'] }))
-              .pipe(gulp.dest('./offline-single'));
-          });
-          EOF
-          npx gulp
+          // Remove external script/css links that point to static/
+          html = html.replace(/<script[^>]+src="[^"]*static\/js\/[^"]+"[^>]*><\/script>/g, "");
+          html = html.replace(/<link[^>]+href="[^"]*static\/css\/[^"]+"[^>]*>/g, "");
+
+          // Inline all CSS files
+          const cssDir = "static/css";
+          if (fs.existsSync(cssDir)) {
+            const cssTags = fs.readdirSync(cssDir)
+              .filter(f => f.endsWith(".css"))
+              .map(f => `<style>${fs.readFileSync(path.join(cssDir, f), "utf8")}</style>`)
+              .join("\n");
+            html = html.replace("</head>", cssTags + "\n</head>");
+          }
+
+          // Inline all JS files in proper load order (runtime -> chunks -> main)
+          const jsDir = "static/js";
+          if (fs.existsSync(jsDir)) {
+            const files = fs.readdirSync(jsDir).filter(f => f.endsWith(".js"));
+            files.sort((a, b) => {
+              const order = f => f.startsWith("runtime") ? 0 : f.startsWith("main") ? 2 : 1;
+              return order(a) - order(b);
+            });
+            const jsTags = files
+              .map(f => `<script>${fs.readFileSync(path.join(jsDir, f), "utf8").replace(/<\/script>/gi, "<\\/script>")}</script>`)
+              .join("\n");
+            html = html.replace("</body>", jsTags + "\n</body>");
+          }
+
+          fs.mkdirSync("offline-single", { recursive: true });
+          fs.writeFileSync("offline-single/index.html", html);
+          '
 
       - name: Upload Offline HTML
         uses: actions/upload-artifact@v4
